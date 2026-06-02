@@ -12,6 +12,48 @@ job and worker history, while the dashboard shows queue depth, throughput, laten
 Typical use cases include report generation, ETL tasks, notifications, cleanup jobs, and system sync
 work that should run asynchronously outside the request path.
 
+## How It Works
+
+```mermaid
+flowchart TD
+    User[User / Operator] --> Dashboard[React Dashboard]
+    Dashboard -->|OAuth PKCE / Bearer token| API[FastAPI Backend]
+    API --> Auth[OIDC/JWKS Auth Validation]
+    API --> Validate[Pydantic Request Validation]
+    Validate --> ML[ML Scoring Layer]
+    ML -->|priority score + confidence| Redis[(Redis ZSET Queues)]
+    Validate --> Postgres[(PostgreSQL Jobs Table)]
+
+    Redis -->|Lua EVALSHA atomic claim| Worker[Multiprocessing Worker Pool]
+    Worker -->|RUNNING / COMPLETED / FAILED / DEAD| Redis
+    Worker -->|durable job + worker updates| Postgres
+    Worker --> DLQ[(Redis Dead Letter Queues)]
+
+    API --> Metrics[Metrics Endpoint]
+    Redis --> Metrics
+    Postgres --> Metrics
+    Metrics --> Dashboard
+    Metrics --> Prometheus[Prometheus]
+
+    MLTrain[ML Training Scripts] --> Model[(Joblib Model Artifact)]
+    Model --> ML
+```
+
+Job lifecycle:
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: job submitted
+    PENDING --> CLAIMED: worker claims via Lua
+    CLAIMED --> RUNNING: worker starts execution
+    RUNNING --> COMPLETED: success
+    RUNNING --> FAILED: timeout or execution error
+    FAILED --> PENDING: retry attempt < 3
+    FAILED --> DEAD: retry attempt >= 3
+    DEAD --> [*]
+    COMPLETED --> [*]
+```
+
 ## Run locally
 
 ```bash
