@@ -1,0 +1,18 @@
+groups:
+  - name: queue-alerts
+    rules:
+      - alert: HighInferenceLatency
+        expr: histogram_quantile(0.95, sum(rate(ml_inference_latency_seconds_bucket[5m])) by (le)) > 0.005
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: ML inference p95 exceeds 5ms
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Backend metrics endpoint is unreachable
+
